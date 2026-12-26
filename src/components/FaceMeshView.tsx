@@ -20,13 +20,17 @@ declare global {
 
 interface FaceMeshViewProps {
   onHeadPoseUpdate?: (face: FaceMeasurement | null) => void;
+  onCameraReady?: () => void;
+  /** There is no camera, or it may not be used. */
+  onCameraUnavailable?: () => void;
 }
 
-const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
+const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate, onCameraReady, onCameraUnavailable }) => {
   const webcamRef = useRef<Webcam | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const faceMeshRef = useRef<any>(null);
   const cameraRef = useRef<any>(null);
+  const mountedRef = useRef(false);
 
   const [isLoading, setIsLoading] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
@@ -80,6 +84,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
     console.log("Webcam loaded");
     setCameraReady(true);
     setIsLoading(false);
+    onCameraReady?.();
   };
 
   const handleWebcamError = (error: string | DOMException) => {
@@ -90,6 +95,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
 
     setLastError(errorMessage);
     setIsLoading(false);
+    onCameraUnavailable?.();
   };
 
   const onResults = (results: any) => {
@@ -197,8 +203,13 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
       
       // Start camera
       console.log("Starting camera");
-      cameraRef.current.start()
+      const camera = cameraRef.current;
+      camera.start()
         .then(() => {
+          if (!mountedRef.current) {
+            camera.stop(); // closed while the camera was still starting
+            return;
+          }
           console.log("Camera started successfully");
           setIsRunning(true);
           setLastError(null);
@@ -236,7 +247,9 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
 
   // Clean up when component unmounts
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopFaceMesh();
     };
   }, []);

@@ -5,6 +5,8 @@ import { CalibrationData } from '../utils/calibration';
 
 interface ThreeViewProps {
   headPose: HeadPose | null;
+  /** Move the view along a fixed path instead of following the head. */
+  selfMoving: boolean;
   onModelLoaded?: (transform: { position: { x: number; y: number; z: number }; scale: number; rotation: { x: number; y: number; z: number } }) => void;
   onModelError?: (message: string) => void;
 }
@@ -21,7 +23,7 @@ export interface ThreeViewHandle {
   setModel: (modelName: string) => void;
 }
 
-const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, onModelLoaded, onModelError }, ref) => {
+const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, selfMoving, onModelLoaded, onModelError }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneManagerRef = useRef<ThreeSceneManager | null>(null);
 
@@ -62,6 +64,10 @@ const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, onMod
       sceneManagerRef.current.updateHeadPose(headPose);
     }
   }, [headPose]);
+
+  useEffect(() => {
+    sceneManagerRef.current?.setSelfMoving(selfMoving);
+  }, [selfMoving]);
 
   useImperativeHandle(ref, () => ({
     updateCalibration: (calibration: CalibrationData) => {

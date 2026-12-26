@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { HeadPose } from './headPose';
+import { selfMovingPose } from './selfMovingPose';
 import { OffAxisCamera } from './offAxisCamera';
 import { calibrationManager, CalibrationData } from './calibration';
 
@@ -30,6 +31,11 @@ export class ThreeSceneManager {
   private onModelLoaded?: ThreeSceneOptions['onModelLoaded'];
   private onModelError?: ThreeSceneOptions['onModelError'];
   private modelLoadId = 0;
+  private selfMoving = false;
+  private selfMovingStart = 0;
+  /** 0 follows the head, 1 moves by itself; eased between the two so switching does not jump. */
+  private selfMovingBlend = 0;
+  private lastFrameTime = 0;
   private porcheLights: THREE.Light[] = [];
 
   constructor(options: ThreeSceneOptions) {
@@ -374,6 +380,29 @@ export class ThreeSceneManager {
     this.currentHeadPose = headPose;
   }
 
+  setSelfMoving(enabled: boolean): void {
+    if (enabled && !this.selfMoving) {
+      this.selfMovingStart = performance.now();
+    }
+    this.selfMoving = enabled;
+  }
+
+  private getViewPose(): HeadPose {
+    const now = performance.now();
+    const step = (now - this.lastFrameTime) / 1000;
+    this.lastFrameTime = now;
+    this.selfMovingBlend = Math.max(0, Math.min(1, this.selfMovingBlend + (this.selfMoving ? step : -step)));
+
+    if (this.selfMovingBlend === 0) {
+      return this.currentHeadPose;
+    }
+
+    const head = this.currentHeadPose;
+    const auto = selfMovingPose((now - this.selfMovingStart) / 1000);
+    const mix = (from: number, to: number) => from + this.selfMovingBlend * (to - from);
+    return { x: mix(head.x, auto.x), y: mix(head.y, auto.y), z: mix(head.z, auto.z) };
+  }
+
   setDebugMode(enabled: boolean): void {
     this.debugMode = enabled;
     this.debugHelpers.forEach(helper => {
@@ -439,10 +468,11 @@ export class ThreeSceneManager {
 
     this.animationFrameId = requestAnimationFrame(this.animate);
 
-    this.offAxisCamera.updateFromHeadPose(this.currentHeadPose);
+    const pose = this.getViewPose();
+    this.offAxisCamera.updateFromHeadPose(pose);
 
     if (this.debugMode && this.debugHelpers.length > 1) {
-      const worldPos = this.offAxisCamera.headPoseToWorldPosition(this.currentHeadPose);
+      const worldPos = this.offAxisCamera.headPoseToWorldPosition(pose);
       this.debugHelpers[1].position.set(worldPos.x, worldPos.y, worldPos.z);
     }
 
@@ -452,6 +482,7 @@ export class ThreeSceneManager {
   start(): void {
     if (!this.isRunning) {
       this.isRunning = true;
+      this.lastFrameTime = performance.now();
       this.animate();
     }
   }

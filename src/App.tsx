@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Maximize, Minimize, Settings, Bug } from 'lucide-react';
+import { Maximize, Minimize, Settings, Bug, Play, Pause } from 'lucide-react';
 import FaceMeshView from './components/FaceMeshView';
 import ThreeView, { ThreeViewHandle } from './components/ThreeView';
 import CalibrationWizard from './components/CalibrationWizard';
@@ -41,6 +41,9 @@ function App() {
   const headPoseTrackerRef = useRef(new HeadPoseTracker(0.3));
   const threeViewRef = useRef<ThreeViewHandle>(null);
   const [modelError, setModelError] = useState<string | null>(null);
+  // The view moves by itself and the camera is off
+  const [selfMoving, setSelfMoving] = useState(false);
+  const [showNoCamera, setShowNoCamera] = useState(false);
 
   useEffect(() => {
     const checkCdnAvailability = async () => {
@@ -149,11 +152,23 @@ function App() {
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
-  useEffect(() => {
+  // Calibration is only needed to follow a head, so ask for it once there is a camera
+  const handleCameraReady = useCallback(() => {
     if (!calibrationManager.isCalibrated()) {
       setShowCalibration(true);
     }
   }, []);
+
+  const handleCameraUnavailable = useCallback(() => {
+    setSelfMoving(true);
+    setShowNoCamera(true);
+  }, []);
+
+  useEffect(() => {
+    if (!showNoCamera) return;
+    const timer = setTimeout(() => setShowNoCamera(false), 6000);
+    return () => clearTimeout(timer);
+  }, [showNoCamera]);
 
   const handleCalibrationComplete = () => {
     // The user is now at the distance they entered: remember how far apart their eyes look from there.
@@ -249,6 +264,7 @@ function App() {
         <div className="absolute inset-0">
           <ThreeView
             headPose={currentHeadPose}
+            selfMoving={selfMoving}
             onModelLoaded={handleModelLoaded}
             onModelError={setModelError}
             ref={threeViewRef}
@@ -267,13 +283,34 @@ function App() {
           onModelChange={handleModelChange}
         />
 
-        <div className="absolute bottom-4 right-4 z-10 rounded-lg overflow-hidden shadow-2xl border-2 border-white">
-          <div className="w-64 h-48">
-            <FaceMeshView onHeadPoseUpdate={handleHeadPoseUpdate} />
+        {!selfMoving && (
+          <div className="absolute bottom-4 right-4 z-10 rounded-lg overflow-hidden shadow-2xl border-2 border-white">
+            <div className="w-64 h-48">
+              <FaceMeshView
+                onHeadPoseUpdate={handleHeadPoseUpdate}
+                onCameraReady={handleCameraReady}
+                onCameraUnavailable={handleCameraUnavailable}
+              />
+            </div>
           </div>
-        </div>
+        )}
+
+        {showNoCamera && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 bg-black bg-opacity-50 text-white text-sm rounded">
+            No camera available: the view moves by itself
+          </div>
+        )}
 
         <div className="absolute bottom-4 left-4 z-10 flex flex-col gap-2">
+          <button
+            onClick={() => setSelfMoving(!selfMoving)}
+            className={`p-1.5 ${selfMoving ? 'bg-blue-600' : 'bg-black bg-opacity-50'} hover:bg-opacity-70 text-white rounded transition-colors backdrop-blur-sm`}
+            aria-label={selfMoving ? 'Follow my head' : 'Move by itself'}
+            title={selfMoving ? 'Follow my head' : 'Move by itself'}
+          >
+            {selfMoving ? <Pause size={14} /> : <Play size={14} />}
+          </button>
+
           <button
             onClick={toggleFullscreen}
             className="p-1.5 bg-black bg-opacity-50 hover:bg-opacity-70 text-white rounded transition-colors backdrop-blur-sm"
