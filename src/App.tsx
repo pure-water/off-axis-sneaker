@@ -4,7 +4,7 @@ import FaceMeshView from './components/FaceMeshView';
 import ThreeView, { ThreeViewHandle } from './components/ThreeView';
 import CalibrationWizard from './components/CalibrationWizard';
 import ShoeControlPanel from './components/ShoeControlPanel';
-import { HeadPose, HeadPoseTracker } from './utils/headPose';
+import { FaceMeasurement, HeadPose, HeadPoseTracker, estimateEyeSpan } from './utils/headPose';
 import { calibrationManager, CalibrationData } from './utils/calibration';
 
 
@@ -40,6 +40,7 @@ function App() {
   const [modelOptions, setModelOptions] = useState<string[]>(['shoe']);
   const headPoseTrackerRef = useRef(new HeadPoseTracker(0.3));
   const threeViewRef = useRef<ThreeViewHandle>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
 
   useEffect(() => {
     const checkCdnAvailability = async () => {
@@ -106,24 +107,17 @@ function App() {
     setShoePosition(transform.position);
     setShoeScale(transform.scale);
     setShoeRotation(transform.rotation);
+    setModelError(null);
   }, []);
 
-  const handleHeadPoseUpdate = useCallback((rawPose: HeadPose | null) => {
-    if (rawPose) {
-      const smoothedPose = headPoseTrackerRef.current.extractHeadPoseFromLandmarks([
-        Array(468).fill(null).map((_, i) => {
-          if (i === 133) return { x: rawPose.x - 0.05, y: rawPose.y, z: 0 };
-          if (i === 362) return { x: rawPose.x + 0.05, y: rawPose.y, z: 0 };
-          if (i === 1) return { x: rawPose.x, y: rawPose.y, z: 0 };
-          if (i === 33) return { x: rawPose.x - 0.08, y: rawPose.y, z: 0 };
-          if (i === 263) return { x: rawPose.x + 0.08, y: rawPose.y, z: 0 };
-          return { x: 0, y: 0, z: 0 };
-        })
-      ]);
-      if (smoothedPose) {
-        setCurrentHeadPose(smoothedPose);
-      }
+  const handleHeadPoseUpdate = useCallback((face: FaceMeasurement | null) => {
+    if (face) {
+      const { referenceEyeSpan, viewingDistanceCm } = calibrationManager.getCalibration();
+      setCurrentHeadPose(
+        headPoseTrackerRef.current.update(face, referenceEyeSpan ?? estimateEyeSpan(viewingDistanceCm))
+      );
     } else {
+      headPoseTrackerRef.current.faceLost();
       setCurrentHeadPose(null);
     }
   }, []);
@@ -161,7 +155,10 @@ function App() {
     }
   }, []);
 
-  const handleCalibrationComplete = (newCalibration: CalibrationData) => {
+  const handleCalibrationComplete = () => {
+    // The user is now at the distance they entered: remember how far apart their eyes look from there.
+    calibrationManager.saveCalibration({ referenceEyeSpan: headPoseTrackerRef.current.getEyeSpan() ?? undefined });
+    const newCalibration = calibrationManager.getCalibration();
     setCalibration(newCalibration);
     if (threeViewRef.current) {
       threeViewRef.current.updateCalibration(newCalibration);
@@ -194,6 +191,7 @@ function App() {
     const defaults = getModelDefaults(modelName);
 
     setCurrentModel(modelName);
+    setModelError(null);
     setModelOptions((prev) => (prev.includes(modelName) ? prev : [...prev, modelName]));
     setShoePosition(defaults.position);
     setShoeScale(defaults.scale);
@@ -242,10 +240,17 @@ function App() {
           </div>
         )}
 
+        {modelError && (
+          <div className="absolute top-4 left-4 z-30 max-w-md p-3 bg-yellow-50 text-yellow-800 rounded-md">
+            <p className="text-sm">{modelError}</p>
+          </div>
+        )}
+
         <div className="absolute inset-0">
           <ThreeView
             headPose={currentHeadPose}
             onModelLoaded={handleModelLoaded}
+            onModelError={setModelError}
             ref={threeViewRef}
           />
         </div>

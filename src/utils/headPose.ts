@@ -4,70 +4,87 @@ export interface HeadPose {
   z: number;
 }
 
-export interface SmoothedHeadPose extends HeadPose {
-  rawX: number;
-  rawY: number;
-  rawZ: number;
+/** What the webcam sees: face centre and eye span, as fractions of the image. */
+export interface FaceMeasurement {
+  x: number;
+  y: number;
+  /** Inner eye-corner distance plus half the outer one. Doubles when the head is twice as close. */
+  eyeSpan: number;
 }
 
+export function measureFace(landmarks: { x: number; y: number }[] | undefined): FaceMeasurement | null {
+  if (!landmarks || landmarks.length < 468) {
+    return null;
+  }
+
+  const leftEyeInner = landmarks[133];
+  const rightEyeInner = landmarks[362];
+  const noseTip = landmarks[1];
+  const leftEyeOuter = landmarks[33];
+  const rightEyeOuter = landmarks[263];
+
+  const innerDist = Math.hypot(rightEyeInner.x - leftEyeInner.x, rightEyeInner.y - leftEyeInner.y);
+  const outerDist = Math.hypot(rightEyeOuter.x - leftEyeOuter.x, rightEyeOuter.y - leftEyeOuter.y);
+
+  return {
+    x: (leftEyeInner.x + rightEyeInner.x + noseTip.x) / 3,
+    y: (leftEyeInner.y + rightEyeInner.y + noseTip.y) / 3,
+    eyeSpan: innerDist + outerDist * 0.5,
+  };
+}
+
+/**
+ * The eye span expected at a distance when calibration has not measured it: an average face
+ * (3.2 cm between inner eye corners, 9 cm between outer) seen by a webcam with a 65 degree view.
+ */
+export function estimateEyeSpan(distanceCm: number): number {
+  const faceCm = 3.2 + 9 * 0.5;
+  const imageWidthCm = 2 * distanceCm * Math.tan((65 / 2) * (Math.PI / 180));
+  return faceCm / imageWidthCm;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
 export class HeadPoseTracker {
-  private smoothedPose: HeadPose = { x: 0, y: 0, z: 1 };
-  private smoothingFactor = 0.3;
-  private baseInterOcularDistance = 0.1;
+  private smoothed: FaceMeasurement | null = null;
+  private faceVisible = false;
+  private smoothingFactor: number;
 
   constructor(smoothingFactor: number = 0.3) {
-    this.smoothingFactor = Math.max(0.1, Math.min(0.9, smoothingFactor));
+    this.smoothingFactor = clamp(smoothingFactor, 0.1, 0.9);
   }
 
-  extractHeadPoseFromLandmarks(landmarks: any[]): HeadPose | null {
-    if (!landmarks || landmarks.length === 0) {
-      return null;
-    }
+  /**
+   * Smooths a measurement into a head pose. referenceEyeSpan is the eye span at the calibrated
+   * viewing distance, so z is 1 there, 2 at half that distance and 0.5 at twice it.
+   */
+  update(face: FaceMeasurement, referenceEyeSpan: number): HeadPose {
+    const target = { x: clamp(face.x, 0.2, 0.8), y: clamp(face.y, 0.2, 0.8), eyeSpan: face.eyeSpan };
+    const previous = this.smoothed ?? target;
+    const mix = (from: number, to: number) => from + this.smoothingFactor * (to - from);
 
-    const firstFace = landmarks[0];
+    this.smoothed = {
+      x: mix(previous.x, target.x),
+      y: mix(previous.y, target.y),
+      eyeSpan: mix(previous.eyeSpan, target.eyeSpan),
+    };
+    this.faceVisible = true;
 
-    if (!firstFace || firstFace.length < 468) {
-      return null;
-    }
-
-    const leftEyeInner = firstFace[133];
-    const rightEyeInner = firstFace[362];
-    const noseTip = firstFace[1];
-    const leftEyeOuter = firstFace[33];
-    const rightEyeOuter = firstFace[263];
-
-    const faceX = (leftEyeInner.x + rightEyeInner.x + noseTip.x) / 3;
-    const faceY = (leftEyeInner.y + rightEyeInner.y + noseTip.y) / 3;
-
-    const interOcularDist = Math.sqrt(
-      Math.pow(rightEyeInner.x - leftEyeInner.x, 2) +
-      Math.pow(rightEyeInner.y - leftEyeInner.y, 2)
-    );
-
-    const eyeWidth = Math.sqrt(
-      Math.pow(rightEyeOuter.x - leftEyeOuter.x, 2) +
-      Math.pow(rightEyeOuter.y - leftEyeOuter.y, 2)
-    );
-
-    const depthProxy = (interOcularDist + eyeWidth * 0.5) / (this.baseInterOcularDistance * 1.5);
-
-    const clampedX = Math.max(0.2, Math.min(0.8, faceX));
-    const clampedY = Math.max(0.2, Math.min(0.8, faceY));
-    const clampedZ = Math.max(0.5, Math.min(2.0, depthProxy));
-
-    this.smoothedPose.x = this.smoothedPose.x + this.smoothingFactor * (clampedX - this.smoothedPose.x);
-    this.smoothedPose.y = this.smoothedPose.y + this.smoothingFactor * (clampedY - this.smoothedPose.y);
-    this.smoothedPose.z = this.smoothedPose.z + this.smoothingFactor * (clampedZ - this.smoothedPose.z);
-
-    return { ...this.smoothedPose };
+    return {
+      x: this.smoothed.x,
+      y: this.smoothed.y,
+      z: clamp(this.smoothed.eyeSpan / referenceEyeSpan, 0.4, 2.5),
+    };
   }
 
-  getSmoothedPose(): HeadPose {
-    return { ...this.smoothedPose };
+  /** The current smoothed eye span, or null when no face is in view. */
+  getEyeSpan(): number | null {
+    return this.smoothed && this.faceVisible ? this.smoothed.eyeSpan : null;
   }
 
-  reset(): void {
-    this.smoothedPose = { x: 0.5, y: 0.5, z: 1 };
+  /** No face in view. The last pose stays, so the view glides on when the face returns. */
+  faceLost(): void {
+    this.faceVisible = false;
   }
 }
 

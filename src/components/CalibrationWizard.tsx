@@ -220,7 +220,13 @@ const CalibrationWizard: React.FC<CalibrationWizardProps> = ({ onComplete, onSki
         <p>• Moving left reveals the right side</p>
         <p>• Moving right reveals the left side</p>
         <p>• Moving up/down changes vertical perspective</p>
+        <p>• Leaning in widens the view into the room</p>
       </div>
+
+      <p className="text-xs text-orange-400">
+        Sit {useInches ? `${cmToInches(viewingDistanceCm)} in` : `${viewingDistanceCm.toFixed(0)} cm`} from the screen, facing the
+        camera, when you press Complete: your distance is measured from there.
+      </p>
 
       <p className="text-xs text-orange-400">
         Tip: Use fullscreen mode for the best experience

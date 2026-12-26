@@ -6,6 +6,7 @@ import { CalibrationData } from '../utils/calibration';
 interface ThreeViewProps {
   headPose: HeadPose | null;
   onModelLoaded?: (transform: { position: { x: number; y: number; z: number }; scale: number; rotation: { x: number; y: number; z: number } }) => void;
+  onModelError?: (message: string) => void;
 }
 
 export interface ThreeViewHandle {
@@ -20,7 +21,7 @@ export interface ThreeViewHandle {
   setModel: (modelName: string) => void;
 }
 
-const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, onModelLoaded }, ref) => {
+const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, onModelLoaded, onModelError }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneManagerRef = useRef<ThreeSceneManager | null>(null);
 
@@ -31,7 +32,8 @@ const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, onMod
       container: containerRef.current,
       width: containerRef.current.clientWidth,
       height: containerRef.current.clientHeight,
-      onModelLoaded
+      onModelLoaded,
+      onModelError
     });
 
     sceneManagerRef.current.start();
@@ -53,7 +55,7 @@ const ThreeView = forwardRef<ThreeViewHandle, ThreeViewProps>(({ headPose, onMod
         sceneManagerRef.current.dispose();
       }
     };
-  }, [onModelLoaded]);
+  }, [onModelLoaded, onModelError]);
 
   useEffect(() => {
     if (headPose && sceneManagerRef.current) {

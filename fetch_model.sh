@@ -1,6 +1,24 @@
-# from repo root
-curl -L "$(cat public/models/shoe.glb)" -o public/models/shoe.glb
-curl -L "$(cat public/models/face.glb)" -o public/models/face.glb
+#!/usr/bin/env bash
+# Replaces the link files in public/models with the real .glb models they point to.
+set -euo pipefail
+cd "$(dirname "$0")"
 
-# verify they are now binary and non-tiny
-ls -lh public/models/shoe.glb public/models/face.glb
+status=0
+for name in shoe face; do
+  file="public/models/${name}.glb"
+  if [ "$(head -c 4 "$file" | tr -d '\0')" = "glTF" ]; then
+    echo "$file: already a model"
+    continue
+  fi
+
+  # Download next to the link and swap only once it is a real model, so a failure keeps the link
+  if curl -fL "$(cat "$file")" -o "$file.download" && [ "$(head -c 4 "$file.download" | tr -d '\0')" = "glTF" ]; then
+    mv "$file.download" "$file"
+    echo "$file: downloaded"
+  else
+    rm -f "$file.download"
+    echo "$file: download failed, link kept" >&2
+    status=1
+  fi
+done
+exit $status

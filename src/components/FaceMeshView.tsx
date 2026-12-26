@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import Webcam from 'react-webcam';
-import { HeadPose } from '../utils/headPose';
+import { FaceMeasurement, measureFace } from '../utils/headPose';
 
 declare global {
   interface Window {
@@ -19,7 +19,7 @@ declare global {
 }
 
 interface FaceMeshViewProps {
-  onHeadPoseUpdate?: (headPose: HeadPose | null) => void;
+  onHeadPoseUpdate?: (face: FaceMeasurement | null) => void;
 }
 
 const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
@@ -107,34 +107,9 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
 
     if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
       if (onHeadPoseUpdate) {
-        const landmarks = results.multiFaceLandmarks[0];
-        if (landmarks && landmarks.length >= 468) {
-          const leftEyeInner = landmarks[133];
-          const rightEyeInner = landmarks[362];
-          const noseTip = landmarks[1];
-          const leftEyeOuter = landmarks[33];
-          const rightEyeOuter = landmarks[263];
-
-          const faceX = (leftEyeInner.x + rightEyeInner.x + noseTip.x) / 3;
-          const faceY = (leftEyeInner.y + rightEyeInner.y + noseTip.y) / 3;
-
-          const interOcularDist = Math.sqrt(
-            Math.pow(rightEyeInner.x - leftEyeInner.x, 2) +
-            Math.pow(rightEyeInner.y - leftEyeInner.y, 2)
-          );
-
-          const eyeWidth = Math.sqrt(
-            Math.pow(rightEyeOuter.x - leftEyeOuter.x, 2) +
-            Math.pow(rightEyeOuter.y - leftEyeOuter.y, 2)
-          );
-
-          const depthProxy = (interOcularDist + eyeWidth * 0.5) / 0.15;
-
-          onHeadPoseUpdate({
-            x: faceX,
-            y: faceY,
-            z: Math.max(0.5, Math.min(2.0, depthProxy))
-          });
+        const face = measureFace(results.multiFaceLandmarks[0]);
+        if (face) {
+          onHeadPoseUpdate(face);
         }
       }
 

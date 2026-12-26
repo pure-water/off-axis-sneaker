@@ -10,6 +10,7 @@ export interface ThreeSceneOptions {
   width?: number;
   height?: number;
   onModelLoaded?: (transform: { position: { x: number; y: number; z: number }; scale: number; rotation: { x: number; y: number; z: number } }) => void;
+  onModelError?: (message: string) => void;
 }
 
 export class ThreeSceneManager {
@@ -27,6 +28,8 @@ export class ThreeSceneManager {
   private roomObjects: THREE.Object3D[] = [];
   private currentModelName = 'shoe';
   private onModelLoaded?: ThreeSceneOptions['onModelLoaded'];
+  private onModelError?: ThreeSceneOptions['onModelError'];
+  private modelLoadId = 0;
   private porcheLights: THREE.Light[] = [];
 
   constructor(options: ThreeSceneOptions) {
@@ -55,13 +58,18 @@ export class ThreeSceneManager {
     options.container.appendChild(this.renderer.domElement);
 
     this.onModelLoaded = options.onModelLoaded;
+    this.onModelError = options.onModelError;
 
     this.loadModel(this.currentModelName);
     this.createWireframeRoom();
     this.createDebugHelpers();
   }
 
-  private async findBestModelPath(modelName: string): Promise<string | null> {
+  /**
+   * Finds a model under /public/models and returns its binary. A .glb in this repo can also be a
+   * small text file holding the model's download link, which is followed here.
+   */
+  private async fetchModel(modelName: string): Promise<{ data: ArrayBuffer; source: string }> {
     const normalized = modelName.trim().toLowerCase();
     const candidates = [
       `/models/${normalized}.glb`,
@@ -72,32 +80,35 @@ export class ThreeSceneManager {
       `/models/${normalized}/${normalized}_low.glb`
     ];
 
+    const isGlb = (data: ArrayBuffer) => new TextDecoder().decode(data.slice(0, 4)) === 'glTF';
+
     for (const candidate of candidates) {
-      try {
-        const response = await fetch(candidate, { method: 'HEAD' });
-        if (response.ok) {
-          return candidate;
-        }
-      } catch (error) {
-        console.warn('Model lookup failed:', candidate, error);
+      const response = await fetch(candidate);
+      // A missing file can come back as the app's own index.html
+      if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+        continue;
       }
+
+      const data = await response.arrayBuffer();
+      if (isGlb(data)) {
+        return { data, source: candidate };
+      }
+
+      const text = new TextDecoder().decode(data.slice(0, 2048)).trim();
+      if (!/^https?:\/\/\S+$/.test(text)) {
+        throw new Error(`${candidate} is not a .glb model. If it is a Git LFS pointer, pull the LFS objects.`);
+      }
+
+      const linked = await fetch(text).catch(() => null);
+      const linkedData = linked?.ok ? await linked.arrayBuffer() : null;
+      if (!linkedData || !isGlb(linkedData)) {
+        throw new Error(`${candidate} links to a model that could not be downloaded. Run fetch_model.sh to save it in the project.`);
+      }
+      return { data: linkedData, source: text };
     }
 
-    return null;
+    throw new Error(`No model file found for "${modelName}" in public/models.`);
   }
-
-
-  private async isGitLfsPointer(modelPath: string): Promise<boolean> {
-    try {
-      const response = await fetch(modelPath);
-      if (!response.ok) return false;
-      const snippet = (await response.text()).slice(0, 200);
-      return snippet.includes('git-lfs.github.com/spec/v1');
-    } catch {
-      return false;
-    }
-  }
-
 
   private getModelDefaults(modelName: string): { position: THREE.Vector3; rotation: THREE.Euler; scale: number } {
     const normalized = modelName.trim().toLowerCase();
@@ -164,86 +175,76 @@ export class ThreeSceneManager {
     const loader = new GLTFLoader();
     loader.setDRACOLoader(dracoLoader);
 
-    this.findBestModelPath(modelName).then((modelPath) => {
-      if (!modelPath) {
-        console.error(`No .glb model found for "${modelName}" under /public/models.`);
-        return;
-      }
+    const loadId = ++this.modelLoadId;
+    this.fetchModel(modelName)
+      .then(async ({ data, source }) => ({ gltf: await loader.parseAsync(data, ''), source }))
+      .then(({ gltf, source }) => {
+        // Another model was chosen while this one was loading
+        if (loadId !== this.modelLoadId) return;
 
-      this.isGitLfsPointer(modelPath).then((isPointer) => {
-        if (isPointer) {
-          console.error(`Model at ${modelPath} is a Git LFS pointer, not a real .glb binary. Run fetch_model.sh or pull LFS objects.`);
-          return;
-        }
+        this.model = gltf.scene;
 
-        loader.load(
-          modelPath,
-          (gltf) => {
-          this.model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(this.model);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
 
-          const box = new THREE.Box3().setFromObject(this.model);
-          const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
-          box.getSize(size);
-          box.getCenter(center);
+        const defaults = this.getModelDefaults(modelName);
+        this.model.position.set(0, 0, 0);
+        this.model.rotation.copy(defaults.rotation);
 
-          const defaults = this.getModelDefaults(modelName);
-          this.model.position.set(0, 0, 0);
-          this.model.rotation.copy(defaults.rotation);
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const fitScale = maxDim > 0 ? 0.18 / maxDim : defaults.scale;
+        this.model.scale.setScalar(Math.min(Math.max(fitScale, 0.01), 0.3));
 
-          const maxDim = Math.max(size.x, size.y, size.z);
-          const fitScale = maxDim > 0 ? 0.18 / maxDim : defaults.scale;
-          this.model.scale.setScalar(Math.min(Math.max(fitScale, 0.01), 0.3));
+        this.model.position.sub(center.multiplyScalar(this.model.scale.x));
+        this.model.position.x += defaults.position.x;
+        this.model.position.y += defaults.position.y;
+        this.model.position.z += defaults.position.z;
 
-          this.model.position.sub(center.multiplyScalar(this.model.scale.x));
-          this.model.position.x += defaults.position.x;
-          this.model.position.y += defaults.position.y;
-          this.model.position.z += defaults.position.z;
+        let meshCount = 0;
+        this.model.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            meshCount += 1;
+            child.castShadow = false;
+            child.receiveShadow = true;
 
-          let meshCount = 0;
-          this.model.traverse((child) => {
-            if (child instanceof THREE.Mesh) {
-              meshCount += 1;
-              child.castShadow = false;
-              child.receiveShadow = true;
-
-              if (modelName.trim().toLowerCase() === 'porche') {
-                const materials = Array.isArray(child.material) ? child.material : [child.material];
-                materials.forEach((material) => {
-                  if ('metalness' in material && typeof material.metalness === 'number') {
-                    material.metalness = Math.max(0, material.metalness - 0.25);
-                  }
-                  if ('roughness' in material && typeof material.roughness === 'number') {
-                    material.roughness = Math.max(0.12, material.roughness - 0.1);
-                  }
-                });
-              }
+            if (modelName.trim().toLowerCase() === 'porche') {
+              const materials = Array.isArray(child.material) ? child.material : [child.material];
+              materials.forEach((material) => {
+                if ('metalness' in material && typeof material.metalness === 'number') {
+                  material.metalness = Math.max(0, material.metalness - 0.25);
+                }
+                if ('roughness' in material && typeof material.roughness === 'number') {
+                  material.roughness = Math.max(0.12, material.roughness - 0.1);
+                }
+              });
             }
-          });
-
-          console.info('[ThreeScene] Loaded model', {
-            modelName,
-            modelPath,
-            meshCount,
-            bboxSize: { x: size.x, y: size.y, z: size.z },
-            appliedScale: this.model.scale.x
-          });
-
-          this.scene.add(this.model);
-
-          this.onModelLoaded?.({
-            position: { x: this.model.position.x, y: this.model.position.y, z: this.model.position.z },
-            scale: this.model.scale.x,
-            rotation: { x: this.model.rotation.x, y: this.model.rotation.y, z: this.model.rotation.z }
-          });
-        },
-          undefined,
-          (error) => {
-            console.error('Error loading model:', error);
           }
-        );
+        });
+
+        console.info('[ThreeScene] Loaded model', {
+          modelName,
+          source,
+          meshCount,
+          bboxSize: { x: size.x, y: size.y, z: size.z },
+          appliedScale: this.model.scale.x
+        });
+
+        this.scene.add(this.model);
+
+        this.onModelLoaded?.({
+          position: { x: this.model.position.x, y: this.model.position.y, z: this.model.position.z },
+          scale: this.model.scale.x,
+          rotation: { x: this.model.rotation.x, y: this.model.rotation.y, z: this.model.rotation.z }
+        });
+      })
+      .catch((error) => {
+        if (loadId !== this.modelLoadId) return;
+        console.error('Error loading model:', error);
+        this.onModelError?.(error instanceof Error ? error.message : `Could not load "${modelName}".`);
       });
-    });
   }
 
   setModel(modelName: string): void {
@@ -471,6 +472,7 @@ export class ThreeSceneManager {
 
   dispose(): void {
     this.stop();
+    this.modelLoadId++; // drop a load still in flight
 
     if (this.model) {
       this.model.traverse((child) => {

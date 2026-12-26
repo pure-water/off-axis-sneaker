@@ -5,9 +5,13 @@ export interface CalibrationData {
   pixelWidth: number;
   pixelHeight: number;
   isCalibrated: boolean;
+  /** Eye span (see headPose.ts) measured at viewingDistanceCm; missing until a face was seen while calibrating. */
+  referenceEyeSpan?: number;
 }
 
-const CALIBRATION_STORAGE_KEY = 'parallax_calibration_v1';
+const CALIBRATION_STORAGE_KEY = 'parallax_calibration_v2';
+// v1 was marked as calibrated on every start, even when the user had never calibrated.
+const OLD_STORAGE_KEY = 'parallax_calibration_v1';
 
 const DEFAULT_CALIBRATION: CalibrationData = {
   screenWidthCm: 34,
@@ -32,6 +36,16 @@ export class CalibrationManager {
         const parsed = JSON.parse(stored);
         return { ...DEFAULT_CALIBRATION, ...parsed };
       }
+
+      const old = localStorage.getItem(OLD_STORAGE_KEY);
+      if (old) {
+        const parsed = { ...DEFAULT_CALIBRATION, ...JSON.parse(old) };
+        const userMeasured =
+          parsed.screenWidthCm !== DEFAULT_CALIBRATION.screenWidthCm ||
+          parsed.screenHeightCm !== DEFAULT_CALIBRATION.screenHeightCm ||
+          parsed.viewingDistanceCm !== DEFAULT_CALIBRATION.viewingDistanceCm;
+        return { ...parsed, isCalibrated: userMeasured };
+      }
     } catch (error) {
       console.error('Error loading calibration:', error);
     }
@@ -39,7 +53,7 @@ export class CalibrationManager {
   }
 
   saveCalibration(data: Partial<CalibrationData>): void {
-    this.data = { ...this.data, ...data, isCalibrated: true };
+    this.data = { ...this.data, ...data };
     try {
       localStorage.setItem(CALIBRATION_STORAGE_KEY, JSON.stringify(this.data));
     } catch (error) {
@@ -65,11 +79,11 @@ export class CalibrationManager {
   }
 
   updateScreenDimensions(widthCm: number, heightCm: number): void {
-    this.saveCalibration({ screenWidthCm: widthCm, screenHeightCm: heightCm });
+    this.saveCalibration({ screenWidthCm: widthCm, screenHeightCm: heightCm, isCalibrated: true });
   }
 
   updateViewingDistance(distanceCm: number): void {
-    this.saveCalibration({ viewingDistanceCm: distanceCm });
+    this.saveCalibration({ viewingDistanceCm: distanceCm, referenceEyeSpan: undefined, isCalibrated: true });
   }
 
   updatePixelDimensions(width: number, height: number): void {
