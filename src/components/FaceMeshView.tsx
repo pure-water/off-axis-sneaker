@@ -67,7 +67,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate, onCameraR
         
         ['camera_utils', 'drawing_utils', 'face_mesh'].forEach(lib => {
           const script = document.createElement('script');
-          script.src = `https://cdn.jsdelivr.net/npm/@mediapipe/${lib}/${lib}.js`;
+          script.src = `/mediapipe/${lib}/${lib}.js`;
           script.crossOrigin = 'anonymous';
           head.appendChild(script);
         });
@@ -168,7 +168,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate, onCameraR
       // Initialize face mesh
       faceMeshRef.current = new window.FaceMesh({
         locateFile: (file: string) => {
-          return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+          return `/mediapipe/face_mesh/${file}`;
         }
       });
       

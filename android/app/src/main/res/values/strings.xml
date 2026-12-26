@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Off-Axis Sneaker</string>
+    <string name="title_activity_main">Off-Axis Sneaker</string>
+    <string name="package_name">com.offaxis.sneaker</string>
+    <string name="custom_url_scheme">com.offaxis.sneaker</string>
+</resources>

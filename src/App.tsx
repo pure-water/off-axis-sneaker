@@ -50,17 +50,17 @@ function App() {
       setIsCheckingCdn(true);
       try {
         const faceMeshResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js',
+          '/mediapipe/face_mesh/face_mesh.js',
           { method: 'HEAD' }
         );
 
         const cameraResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
+          '/mediapipe/camera_utils/camera_utils.js',
           { method: 'HEAD' }
         );
 
         const drawingResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js',
+          '/mediapipe/drawing_utils/drawing_utils.js',
           { method: 'HEAD' }
         );
 

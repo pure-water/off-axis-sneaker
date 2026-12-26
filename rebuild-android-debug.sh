@@ -6,8 +6,8 @@ APK_NAME="${1:-off-axis-viewer-debug-$(date +%Y%m%d-%H%M%S).apk}"
 echo "[1/4] Building web assets..."
 npm run build
 
-echo "[2/4] Copying web assets into Capacitor Android project..."
-npx cap copy android
+echo "[2/4] Syncing web assets into Capacitor Android project..."
+npx cap sync android
 
 echo "[3/4] Building Android debug APK..."
 (

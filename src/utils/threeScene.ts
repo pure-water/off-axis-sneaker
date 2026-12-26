@@ -175,7 +175,7 @@ export class ThreeSceneManager {
     this.updatePorcheLight(modelName);
 
     const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+    dracoLoader.setDecoderPath('/draco/');
     dracoLoader.setDecoderConfig({ type: 'js' });
 
     const loader = new GLTFLoader();

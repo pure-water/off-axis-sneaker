@@ -59,6 +59,18 @@ The result is a compelling 3D experience where moving your head left makes you s
 
 5. Move your head around to see the 3D effect! The model will appear to exist in space behind your screen
 
+## Android APK
+
+Needs Node 20 or newer, JDK 21 and the Android SDK (platform 35), with `ANDROID_HOME` set.
+
+```bash
+npm install
+./rebuild-android-debug.sh
+```
+
+The APK is written to `apk-builds/`. Face tracking is packed inside, so the device needs no internet for it.
+Without a camera, the view moves by itself. To pack the real models in too, run `./fetch_model.sh` first.
+
 ## Project Structure
 
 ```

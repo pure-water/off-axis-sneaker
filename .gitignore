@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Copied from node_modules by scripts/copy-offline-files.mjs
+public/mediapipe
+public/draco
+
+apk-builds
